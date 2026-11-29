@@ -1,0 +1,17 @@
+{
+  "name": "Divã",
+  "short_name": "Divã",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f3e7",
+  "theme_color": "#eee0e4",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
