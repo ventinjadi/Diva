@@ -250,14 +250,30 @@ async function sync() {
     await Promise.all(
       feeds().map(async (f) => {
         try {
-          const data = await api("/functions/v1/diva-youtube", {
-            method: "POST",
-            body: JSON.stringify({
-              url: f.url,
-              from: f.from,
-              filter: f.filter || "",
-            }),
-          });
+          // vídeos que já têm duração e formato não precisam ser consultados de novo
+          const known = episodes()
+            .filter(
+              (e) =>
+                e.feed === f.id && e.seconds && typeof e.vertical === "boolean",
+            )
+            .map((e) => e.guid);
+          const ask = () =>
+            api("/functions/v1/diva-youtube", {
+              method: "POST",
+              body: JSON.stringify({
+                url: f.url,
+                from: f.from,
+                filter: f.filter || "",
+                known,
+              }),
+            });
+          let data;
+          try {
+            data = await ask();
+          } catch {
+            await new Promise((ok) => setTimeout(ok, 3000));
+            data = await ask();
+          }
           const fresh = [],
             secs = [];
           for (const x of data.items || []) {
@@ -300,12 +316,16 @@ async function sync() {
             },
           ]);
         } catch (e) {
-          errors.push(f.name + ": " + e.message);
+          errors.push(f.name);
         }
       }),
     );
     last = new Date().toISOString();
-    err = errors.join(" · ");
+    err = errors.length
+      ? "O YouTube não respondeu agora para: " +
+        errors.join(", ") +
+        ". Tento de novo na próxima busca."
+      : "";
     if (count) toast(count + " novo(s) vídeo(s)");
     else if (!err) toast("Tudo atualizado");
   } catch (e) {
