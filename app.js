@@ -214,10 +214,11 @@ function feeds() {
     ),
   ].filter((x) => !x.deleted);
 }
-// vertical: marcado pelo servidor; se não souber, vídeo de até 3 min conta como vertical
+// formato: o que você marcou vale sempre; senão, título com # ou vídeo de até 3 min conta como vertical
 function vertical(e) {
-  if (e.vertical === true || e.vertical === false) return e.vertical;
-  return !!(e.seconds && e.seconds <= 180);
+  if (e.format === "v") return true;
+  if (e.format === "h") return false;
+  return /#\S/.test(e.title || "") || !!(e.seconds && e.seconds <= 180);
 }
 function shown(e) {
   return (
@@ -253,8 +254,7 @@ async function sync() {
           // vídeos que já têm duração e formato não precisam ser consultados de novo
           const known = episodes()
             .filter(
-              (e) =>
-                e.feed === f.id && e.seconds && typeof e.vertical === "boolean",
+              (e) => e.feed === f.id && e.seconds,
             )
             .map((e) => e.guid);
           const ask = () =>
@@ -279,8 +279,9 @@ async function sync() {
           for (const x of data.items || []) {
             const id = "ep:" + (await hash(f.id + "|" + x.guid));
             if (!items[id]) {
+              const { vertical: _v, ...rest } = x;
               fresh.push({
-                ...x,
+                ...rest,
                 id,
                 kind: "episode",
                 feed: f.id,
@@ -288,12 +289,7 @@ async function sync() {
                 status: "pending",
               });
               count++;
-            } else if (
-              (!items[id].seconds && x.seconds) ||
-              (typeof items[id].vertical !== "boolean" &&
-                typeof x.vertical === "boolean")
-            )
-              secs.push([id, x]);
+            } else if (!items[id].seconds && x.seconds) secs.push([id, x]);
           }
           // monta na hora de salvar, com a versão mais nova de cada vídeo
           await saveMany([
@@ -303,10 +299,6 @@ async function sync() {
               .map(([id, x]) => ({
                 ...items[id],
                 seconds: items[id].seconds || x.seconds || 0,
-                vertical:
-                  typeof items[id].vertical === "boolean"
-                    ? items[id].vertical
-                    : x.vertical,
               })),
             {
               ...(items[f.id] || f),
@@ -498,6 +490,7 @@ function card(e) {
     (e.status === "pending"
       ? button("✓ Assistido", "done", e.id) + button("Ignorar", "ignored", e.id)
       : button("Voltar às pendências", "pending", e.id)) +
+    button(vertical(e) ? "▭ É horizontal" : "▯ É vertical", "format", e.id) +
     link(
       "▶ YouTube",
       safe(e.url) ||
@@ -916,6 +909,20 @@ document.addEventListener("click", async (e) => {
       render();
     } catch (x) {
       toast(x.message);
+    } finally {
+      busy = false;
+    }
+    return;
+  }
+  if (a === "format" && items[id]) {
+    busy = true;
+    try {
+      const old = items[id];
+      await saveMany([{ ...old, format: vertical(old) ? "h" : "v" }]);
+      render();
+      toast(vertical(items[id]) ? "Marcado como vertical" : "Marcado como horizontal");
+    } catch (x) {
+      toast("Não foi salvo: " + x.message);
     } finally {
       busy = false;
     }
