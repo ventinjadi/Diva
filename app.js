@@ -218,7 +218,54 @@ function feeds() {
 function vertical(e) {
   if (e.format === "v") return true;
   if (e.format === "h") return false;
+  if (e.auto === "v") return true;
+  if (e.auto === "h") return false;
   return /#\S/.test(e.title || "") || !!(e.seconds && e.seconds <= 180);
+}
+// o YouTube só tem miniatura em pé (1080x1920) para vídeos verticais;
+// nos horizontais ele devolve uma imagem cinza de 120x90
+function probe(e) {
+  return new Promise((ok) => {
+    const i = new Image();
+    i.onload = () =>
+      ok(
+        i.naturalHeight > i.naturalWidth
+          ? "v"
+          : i.naturalWidth <= 120
+            ? "h"
+            : i.naturalWidth > i.naturalHeight
+              ? "h"
+              : "",
+      );
+    i.onerror = () => ok("");
+    setTimeout(() => ok(""), 10000);
+    i.src =
+      "https://i.ytimg.com/vi/" + encodeURIComponent(e.guid) + "/oardefault.jpg";
+  });
+}
+let classifying = false;
+async function classify() {
+  if (classifying || !session) return;
+  classifying = true;
+  try {
+    const todo = episodes().filter((e) => !e.auto && e.guid);
+    const found = [];
+    for (let i = 0; i < todo.length; i += 6) {
+      const part = todo.slice(i, i + 6);
+      const res = await Promise.all(part.map(probe));
+      part.forEach((e, k) => res[k] && found.push([e.id, res[k]]));
+    }
+    const rows = found
+      .filter(([id]) => items[id] && !items[id].auto)
+      .map(([id, a]) => ({ ...items[id], auto: a }));
+    if (rows.length) {
+      await saveMany(rows);
+      render();
+    }
+  } catch {
+  } finally {
+    classifying = false;
+  }
 }
 function shown(e) {
   return (
@@ -326,6 +373,7 @@ async function sync() {
     syncing = false;
     render();
   }
+  classify();
 }
 function button(t, a, id = "", cls = "small") {
   return (
@@ -706,6 +754,7 @@ async function init() {
   }
   items = read("diva-cache:" + session.user.id, {});
   render();
+  classify();
   await sync();
 }
 document.addEventListener("submit", async (e) => {
