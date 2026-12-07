@@ -83,6 +83,7 @@ let session = read("diva-session", null),
   items = {},
   page = "pending",
   filter = "all",
+  fmt = "all",
   busy = false,
   syncing = false,
   edits = {},
@@ -213,6 +214,17 @@ function feeds() {
     ),
   ].filter((x) => !x.deleted);
 }
+// vertical: marcado pelo servidor; se não souber, vídeo de até 3 min conta como vertical
+function vertical(e) {
+  if (e.vertical === true || e.vertical === false) return e.vertical;
+  return !!(e.seconds && e.seconds <= 180);
+}
+function shown(e) {
+  return (
+    (filter === "all" || e.feed === filter) &&
+    (fmt === "all" || (fmt === "v") === vertical(e))
+  );
+}
 function episodes() {
   return Object.values(items)
     .filter((x) => x.kind === "episode")
@@ -260,14 +272,26 @@ async function sync() {
                 status: "pending",
               });
               count++;
-            } else if (!items[id].seconds && x.seconds) secs.push([id, x.seconds]);
+            } else if (
+              (!items[id].seconds && x.seconds) ||
+              (typeof items[id].vertical !== "boolean" &&
+                typeof x.vertical === "boolean")
+            )
+              secs.push([id, x]);
           }
           // monta na hora de salvar, com a versão mais nova de cada vídeo
           await saveMany([
             ...fresh.filter((x) => !items[x.id]),
             ...secs
-              .filter(([id]) => items[id] && !items[id].seconds)
-              .map(([id, n]) => ({ ...items[id], seconds: n })),
+              .filter(([id]) => items[id])
+              .map(([id, x]) => ({
+                ...items[id],
+                seconds: items[id].seconds || x.seconds || 0,
+                vertical:
+                  typeof items[id].vertical === "boolean"
+                    ? items[id].vertical
+                    : x.vertical,
+              })),
             {
               ...(items[f.id] || f),
               ...f,
@@ -438,6 +462,7 @@ function card(e) {
     cover(e) +
     '<div class="grow"><span class="tag">' +
     esc(e.podcast) +
+    (vertical(e) ? " · ▯ Vertical" : "") +
     "</span><h3>" +
     esc(e.title) +
     "</h3><small>" +
@@ -548,12 +573,29 @@ function render() {
             "</option>",
         )
         .join("") +
+      '</select><label for="fmt">Formato</label><select id="fmt">' +
+      [
+        ["all", "Todos"],
+        ["h", "Horizontais (" + rows.filter((e) => !vertical(e)).length + ")"],
+        ["v", "Verticais (" + rows.filter(vertical).length + ")"],
+      ]
+        .map(
+          ([v, n]) =>
+            '<option value="' +
+            v +
+            '"' +
+            (v === fmt ? " selected" : "") +
+            ">" +
+            n +
+            "</option>",
+        )
+        .join("") +
       "</select>" +
       rows
-        .filter((e) => filter === "all" || e.feed === filter)
+        .filter(shown)
         .map(card)
         .join("");
-    if (!rows.filter((e) => filter === "all" || e.feed === filter).length)
+    if (!rows.filter(shown).length)
       html +=
         '<div class="card"><h2>' +
         (page === "pending" ? "Tudo em dia!" : "Nada por aqui ainda") +
@@ -765,6 +807,10 @@ document.addEventListener("change", (e) => {
     filter = e.target.value;
     render();
   }
+  if (e.target.id === "fmt") {
+    fmt = e.target.value;
+    render();
+  }
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-act]");
@@ -774,6 +820,7 @@ document.addEventListener("click", async (e) => {
   if (a === "go") {
     page = id;
     filter = "all";
+    fmt = "all";
     render();
     window.scrollTo(0, 0);
     return;
