@@ -322,6 +322,7 @@ async function sync() {
           const ask = () =>
             api("/functions/v1/diva-youtube", {
               method: "POST",
+              signal: AbortSignal.timeout(60000),
               body: JSON.stringify({
                 url: f.url,
                 from: f.from,
