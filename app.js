@@ -130,6 +130,10 @@ async function req(path, opt = {}) {
 }
 async function token() {
   if (!session) throw Error("Entre na sua conta.");
+  // outra aba do Divã pode já ter renovado a sessão
+  const saved = read("diva-session", null);
+  if (saved && saved.refresh_token !== session.refresh_token && saved.expires_at >= session.expires_at)
+    session = saved;
   if (session.expires_at > Date.now() / 1000 + 90) return session.access_token;
   if (!refreshing)
     refreshing = req("/auth/v1/token?grant_type=refresh_token", {
@@ -142,6 +146,17 @@ async function token() {
           expires_at: v.expires_at || Date.now() / 1000 + v.expires_in,
         });
         return v.access_token;
+      })
+      .catch((e) => {
+        // sessão não vale mais (saiu em outro app, ficou muito tempo parada…): volta para o login
+        if (/refresh.?token|invalid.?grant|session/i.test(e.message)) {
+          setSession(null);
+          items = {};
+          err = "Sua sessão expirou. Entre de novo para continuar.";
+          render();
+          throw Error(err);
+        }
+        throw e;
       })
       .finally(() => (refreshing = null));
   return refreshing;
@@ -924,7 +939,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     try {
-      await api("/auth/v1/logout", { method: "POST" });
+      await api("/auth/v1/logout?scope=local", { method: "POST" });
     } catch {}
     setSession(null);
     items = {};
